@@ -67,7 +67,7 @@ them (their pip says *"not a supported wheel on this platform"*); download the m
 * `pdf.help()` prints a cheat sheet; `pdf.search("watermark")` finds anything.
 
 ```python
-with pdf.open("in.pdf") as doc:                  # full control on an open document
+with pdf.load("in.pdf") as doc:                  # full control on an open document
     doc.page.rotate(degrees=90, pages=[1])
     doc.replace_text("Draft", "Final")
     doc.render(1, scale=2).save("p1.png")

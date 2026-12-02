@@ -176,7 +176,7 @@ def test_wrapper_logic(fake):
     assert pdf.render("in.pdf", 1, dpi=144).to_png_bytes()[:4] == b"\x89PNG" and fake.scale == 2.0
 
     # ---- Document object: real-schema validation, groups, context manager
-    d = pdf.open("in.pdf")
+    d = pdf.load("in.pdf")
     try: d.rotate(); pytest.fail("missing degrees")
     except TypeError as e: assert "degrees" in str(e)
     try: d.rotate(degree=90); pytest.fail("typo")
@@ -185,13 +185,13 @@ def test_wrapper_logic(fake):
     assert d.lines(1)[0].text.startswith("Invoice") and d.images(1)[0].image == 1
     try: d.nope; pytest.fail("unknown")
     except UnknownToolError: pass
-    try: pdf.open("b.pdf", "needed"); pytest.fail("pw")
+    try: pdf.load("b.pdf", "needed"); pytest.fail("pw")
     except pdf.PasswordRequired: pass
-    try: pdf.open("missing.pdf"); pytest.fail("missing")
+    try: pdf.load("missing.pdf"); pytest.fail("missing")
     except pdf.OpenError: pass
     d.close(discard_changes=True)
     with pdf.edit("in.pdf") as doc: doc.replace_text("Page two", "Seite zwei", missing_ok=True) if False else doc.edit_line(2, 1, "x")
-    d2 = pdf.open("in.pdf"); fake.docs[d2.id].dirty = True
+    d2 = pdf.load("in.pdf"); fake.docs[d2.id].dirty = True
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
         with d2: pass

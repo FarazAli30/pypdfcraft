@@ -70,7 +70,7 @@ pdf.sanitize("a.pdf")                              # metadata, comments, attachm
 
 ## Pull text with positions (for your own layout code)
 ```python
-with pdf.open("a.pdf") as doc:
+with pdf.load("a.pdf") as doc:
     for line in doc.lines(1):
         print(line.line, line.rect, line.size, line.text)
     hits = doc.search("invoice")                   # [(page, SearchHit)]

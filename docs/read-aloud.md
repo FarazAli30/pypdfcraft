@@ -26,7 +26,7 @@ r.forward(); r.back()    # next / previous paragraph (keeps playing if it was pl
 r.stop(); r.close()
 print(r.position, r.seconds())     # paragraph index, estimated total reading time
 ```
-`with pdf.open("a.pdf") as doc: doc.read_aloud(pages=[1])` and `doc.reading_text(1)` work on an open document too.
+`with pdf.load("a.pdf") as doc: doc.read_aloud(pages=[1])` and `doc.reading_text(1)` work on an open document too.
 
 ## Following along: paragraphs and words
 

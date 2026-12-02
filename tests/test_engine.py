@@ -23,7 +23,7 @@ def test_engine_and_tool_table():
 
 
 def test_open_relative_path_info_and_context(sample):
-    with pdf.open("in.pdf") as doc:                       # relative path
+    with pdf.load("in.pdf") as doc:                       # relative path
         assert doc.page_count == 3 and len(doc) == 3
         assert "Invoice 2023 total" in doc.text(1)
         assert doc.metadata["pdf_version"]
@@ -32,7 +32,7 @@ def test_open_relative_path_info_and_context(sample):
 
 def test_errors(sample):
     with pytest.raises(pdf.OpenError):
-        pdf.open("missing.pdf")
+        pdf.load("missing.pdf")
     with pytest.raises(pdf.TextNotFound):
         pdf.replace_text(sample, "no such phrase", "x")
     assert pdf.replace_text(sample, "no such phrase", "x", missing_ok=True).replaced == 0
@@ -120,13 +120,13 @@ def test_compress_reports_sizes(sample):
 def test_protect_unprotect(sample):
     p = pdf.protect(sample, "secret1234")
     with pytest.raises(pdf.PasswordRequired):
-        pdf.open(p.out)
+        pdf.load(p.out)
     with pytest.raises(pdf.WrongPassword):
-        pdf.open(p.out, "nope-nope-1")
-    with pdf.open(p.out, "secret1234") as doc:
+        pdf.load(p.out, "nope-nope-1")
+    with pdf.load(p.out, "secret1234") as doc:
         assert doc.page_count == 3
     u = pdf.unprotect(p.out, "secret1234")
-    with pdf.open(u.out) as doc:
+    with pdf.load(u.out) as doc:
         assert doc.page_count == 3
 
 
@@ -176,7 +176,7 @@ def test_render_and_image_helpers(sample, tmp_path):
     assert (im.width, im.height) == (1224, 1584)
     out = im.save(tmp_path / "p.png")
     assert open(out, "rb").read(8) == b"\x89PNG\r\n\x1a\n"
-    with pdf.open(sample) as doc:
+    with pdf.load(sample) as doc:
         tile = doc.render(1, 1.0, region=(0, 0, 100, 50))
         assert (tile.width, tile.height) == (100, 50)
     assert pdf.thumbnail(sample, 128).width <= 128
@@ -212,7 +212,7 @@ def test_apply_and_oneshot(sample):
     assert f.out.endswith("in_edited.pdf")
     assert pdf.doc_background(sample, color="#fff8dc").out.endswith(".pdf")
     assert pdf.run_tool("ocr_status")["languages"] is not None
-    with pdf.open(sample) as doc:
+    with pdf.load(sample) as doc:
         assert doc.page.rotate(degrees=90, pages=[1])["rotated"] == 1
         assert doc.tool("text_word_count")
 
@@ -227,7 +227,7 @@ def test_edit_context_manager(sample):
 
 # ------------------------------------------------------------------------------------------ native text-geometry methods
 def test_native_text_methods(sample):
-    with pdf.open(sample) as doc:
+    with pdf.load(sample) as doc:
         n = doc.glyph_count(1)
         assert n > 20
         g = doc.nearest_glyph(1, 80, 108)
@@ -281,7 +281,7 @@ def test_reading_text_and_read_aloud_order(sample):
     rec, words = Rec(), []
     pdf.read_aloud(sample, pages=[1, 2], backend=rec, rate=1.2, on_word=words.append)
     assert rec.spoken == ["Invoice 2023 total", "Thank you for 2023", "Page two text"]
-    with pdf.open(sample) as doc:
+    with pdf.load(sample) as doc:
         assert [p["text"] for p in doc.reading_text(2)] == ["Page two text"]
         r = speech.ReadAloud(doc, pages=[1], backend=Rec())
         ws = r.words(0)

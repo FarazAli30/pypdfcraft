@@ -3,6 +3,20 @@
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 The `Engine` line is the PdfCraft Rust engine version the wheels are built from.
 
+## [Unreleased]
+
+### Added
+* `pypdfcraft.view(src, pages=None)`: prints the text of a text-based PDF (and says so for scanned pages).
+* `pypdfcraft.preview(src, page=1, wait=True)`: a real PDF preview window (Tkinter + Pillow, used behind the scenes) with lazy page
+  rendering, touch-friendly text selection (adjustable handles), an Android-style **magnifier** while selecting, and a working
+  **Copy** button (Android clipboard via plyer, Tk clipboard, termux-api, or a manual-copy box as the last resort).
+* `Document.text_between(page, first, last)` and `Document.rects_between(...)`: selected text / highlight rectangles for a glyph
+  range, with 1-based pages and inclusive glyph indices (the raw `TextRange` wants a 0-based page and an exclusive end).
+
+### Changed
+* **`pypdfcraft.open()` was removed** (it was easily confused with Python's built-in `open`). Use `view()` to read, `preview()` to
+  see, or `pypdfcraft.load()` for a `Document` object (`with pdf.load("a.pdf") as doc: ...`). Calling `pdf.open` now explains this.
+
 ## [0.4.0] - 2026-11-19
 Engine: PdfCraft 0.18.1
 

@@ -17,6 +17,8 @@ comment and more. No Java, no external services, no system packages: the engine 
 ```python
 import pypdfcraft as pdf
 
+pdf.view("report.pdf")                           # print the PDF's text in the console
+pdf.preview("report.pdf")                        # open the real pages in a window (select + copy text)
 pdf.compress("big.pdf")                          # -> big_compressed.pdf   (output path is optional)
 pdf.replace_text("contract.pdf", "2023", "2024") # edits the real page text
 pdf.replace_image("a.pdf", page=1, image=2, file="logo.png")
@@ -61,13 +63,15 @@ them (their pip says *"not a supported wheel on this platform"*); download the m
 * **Sign / comment / forms / accessibility / Bates / sanitize / PDF-A ...** - see the
   [function reference](docs/api.md); **all 186 engine tools** are reachable (`pdf.apply("a.pdf", "<tool>", ...)`,
   typed one-shot functions, or `doc.<tool>(...)` on an open document) - [coverage table](docs/coverage.md).
-* **Rendering**: `doc.render(page, scale, region)` -> RGBA / PNG / NumPy / Pillow (handy for a Tkinter or Qt viewer).
+* **Reading / viewing**: `pdf.view("a.pdf")` prints the text; `pdf.preview("a.pdf")` opens a window with the real pages,
+  touch-friendly text selection (handles + magnifier) and a Copy button - Tkinter runs behind the scenes ([guide](docs/viewer.md)).
+* **Rendering**: `doc.render(page, scale, region)` -> RGBA / PNG / NumPy / Pillow (handy for a Tkinter or Qt viewer of your own).
 * **Read aloud**: `pdf.read_aloud("book.pdf", rate=1.2)` speaks the text in reading order with your system's voice (paragraph and
   word callbacks for highlighting), `pdf.to_audio("book.pdf")` writes a `.wav` - fully offline ([guide](docs/read-aloud.md)).
 * `pdf.help()` prints a cheat sheet; `pdf.search("watermark")` finds anything.
 
 ```python
-with pdf.open("in.pdf") as doc:                  # full control on an open document
+with pdf.load("in.pdf") as doc:                  # full control on a loaded document
     doc.page.rotate(degrees=90, pages=[1])
     doc.replace_text("Draft", "Final")
     doc.render(1, scale=2).save("p1.png")

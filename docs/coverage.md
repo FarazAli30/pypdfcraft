@@ -62,7 +62,7 @@ Every one of the engine's 186 tools is reachable from Python. `curated` = has a 
 | `doc_background` | Add background | `add_background` | `pypdfcraft.doc_background` |
 | `doc_batch` | Process files and folders | - | `pypdfcraft.doc_batch` |
 | `doc_bates_multi` | Add Bates numbering across files | `bates` | `pypdfcraft.doc_bates_multi` |
-| `doc_close` | Close a document | - | `pypdfcraft.open()` / `Document.save()` |
+| `doc_close` | Close a document | - | `pypdfcraft.load()` / `Document.save()` |
 | `doc_combine` | Combine files | `merge` | `pypdfcraft.doc_combine` |
 | `doc_compare` | Compare files | `compare` | `pypdfcraft.doc_compare` |
 | `doc_compare_mark` | Mark differences as comments | - | `pypdfcraft.doc_compare_mark` |
@@ -81,8 +81,8 @@ Every one of the engine's 186 tools is reachable from Python. `curated` = has a 
 | `doc_info` | Inspect a document | `info` | `pypdfcraft.doc_info` |
 | `doc_initial_view` | Initial view | `set_initial_view` | `pypdfcraft.doc_initial_view` |
 | `doc_inspect` | Inspect open documents | - | `pypdfcraft.doc_inspect` |
-| `doc_list` | List open documents | - | `pypdfcraft.open()` / `Document.save()` |
-| `doc_open` | Open a PDF | - | `pypdfcraft.open()` / `Document.save()` |
+| `doc_list` | List open documents | - | `pypdfcraft.load()` / `Document.save()` |
+| `doc_open` | Open a PDF | - | `pypdfcraft.load()` / `Document.save()` |
 | `doc_open_revision` | Open a revision | - | `pypdfcraft.doc_open_revision` |
 | `doc_optimize` | Optimize PDF | `compress`, `optimize` | `pypdfcraft.doc_optimize` |
 | `doc_print` | Print | - | `pypdfcraft.doc_print` |
@@ -91,7 +91,7 @@ Every one of the engine's 186 tools is reachable from Python. `curated` = has a 
 | `doc_remove_hidden` | Remove hidden information / Sanitize | `sanitize` | `pypdfcraft.doc_remove_hidden` |
 | `doc_remove_marks` | Remove header & footer, watermark or background | `remove_marks` | `pypdfcraft.doc_remove_marks` |
 | `doc_revisions` | List revisions | - | `pypdfcraft.doc_revisions` |
-| `doc_save` | Save a document | - | `pypdfcraft.open()` / `Document.save()` |
+| `doc_save` | Save a document | - | `pypdfcraft.load()` / `Document.save()` |
 | `doc_set_info` | Set document metadata | `set_metadata` | `pypdfcraft.doc_set_info` |
 | `doc_split` | Split a document | `split` | `pypdfcraft.doc_split` |
 | `doc_unprotect` | Remove security | `unprotect` | `pypdfcraft.doc_unprotect` |
@@ -199,7 +199,7 @@ Every one of the engine's 186 tools is reachable from Python. `curated` = has a 
 
 | engine method | Python |
 |---|---|
-| MobileSession.open / close / documents / document | `pypdfcraft.open()`, `Document.close()`, `pypdfcraft.documents()` |
+| MobileSession.open / close / documents / document | `pypdfcraft.load()`, `Document.close()`, `pypdfcraft.documents()` |
 | render_page | `Document.render()`, `pypdfcraft.render()` |
 | page_plain_text / reading_blocks / find_in_page | `Document.text()`, `.blocks()`, `.search()`; reading blocks drive `read_aloud()`, `to_audio()`, `ReadAloud` |
 | outline / links / comments / attachments / widgets | `Document.outline()`, `.links()`, `.comments()`, `.attachments()`, `.widgets()` |

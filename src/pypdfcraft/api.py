@@ -27,7 +27,7 @@ CATALOG = {
     "Security / redaction": ["protect", "unprotect", "redact"],
     "Stamp / forms / meta": ["watermark", "header_footer", "flatten", "fill_form", "form_fields",
                              "set_metadata", "compare"],
-    "Read": ["info", "extract_text", "render", "bookmarks", "attachments"],
+    "Read": ["view", "preview", "info", "extract_text", "render", "bookmarks", "attachments"],
     "Any tool": ["apply", "run_tool"],
 }
 __all__ = sorted({n for v in CATALOG.values() for n in v} - {"install_models"}) + [
@@ -97,7 +97,7 @@ def _res(r, **extra):
 
 @contextmanager
 def _open(src, password=None):
-    doc = core.open(_p(src), password)
+    doc = core.load(_p(src), password)
     try:
         yield doc
     finally:
@@ -165,6 +165,49 @@ def run_tool(tool, /, **args):
 
 
 # ----------------------------------------------------------------------------- read
+def view(src, pages=None, password=None):
+    """Print the text of a PDF in the console (text-based PDFs).
+
+        view("report.pdf")              # every page
+        view("report.pdf", pages=[1, 2])  # only some pages (1-based; a single int or a range works too)
+
+    Pages that carry no text layer (scans / pictures) are reported as such - run ``ocr()`` on the file
+    to make them readable, or ``preview()`` to look at them.  Use ``extract_text()`` to get the text as a
+    string instead of printing it, and ``preview()`` to see the real pages in a window."""
+    with _open(src, password) as d:
+        total = d.page_count
+        if pages is None:
+            nums = list(range(1, total + 1))
+        elif isinstance(pages, int):
+            nums = [pages]
+        else:
+            nums = list(pages)
+        texts = [(n, d.text(n).strip()) for n in nums]         # IndexError for a page that does not exist
+    print(f"{os.path.basename(str(src))} - {total} page{'s' if total != 1 else ''}")
+    if not any(t for _, t in texts):
+        print("\nNo text found: this looks like a scanned / image-only PDF.\n"
+              "  pypdfcraft.preview(...)  shows the pages;  pypdfcraft.ocr(...)  makes them searchable text.")
+        return
+    for n, t in texts:
+        print(f"\n--- page {n} / {total} ---")
+        print(t if t else "(no text on this page - scanned or picture only)")
+
+
+def preview(src, password=None, *, page=1, title=None, wait=True):
+    """Open the real PDF pages in a window (Tkinter runs behind the scenes - you never touch it).
+
+        preview("sample.pdf")
+
+    Scroll by dragging (or the mouse wheel).  Press **Mode: Scroll** to switch to *Select Text*: drag over
+    text to select it, move the two blue handles to adjust (a magnifier follows your finger), then press
+    **Copy**.  ``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed;
+    ``wait=False`` returns a thread straight away and the window runs in the background (not on macOS).
+
+    Needs Tkinter and Pillow (``pip install pillow``)."""
+    from . import viewer
+    return viewer.preview(src, password, page=page, title=title, wait=wait)
+
+
 def info(src, password=None):
     """Metadata, pages, bookmarks, fields, fonts, security... (tool ``doc_info``)."""
     with _open(src, password) as d:

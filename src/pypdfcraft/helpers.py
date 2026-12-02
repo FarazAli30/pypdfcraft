@@ -56,7 +56,7 @@ def help(topic=None):                                   # noqa: A001
                     print(f"  {n:18s} {_first(fn)}")
             print()
         print('More: help("name") for details | search("word") to find anything | tools() lists all engine tools; apply("a.pdf", "<tool>", ...) runs any of them\n'
-              '      with pypdfcraft.open("a.pdf") as doc: doc.<tool>(...) for full control.')
+              '      with pypdfcraft.load("a.pdf") as doc: doc.<tool>(...) for full control.')
         return
     fn = _lookup(topic)
     if callable(fn):

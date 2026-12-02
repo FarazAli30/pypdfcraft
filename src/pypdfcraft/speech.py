@@ -450,7 +450,7 @@ class ReadAloud:
         from . import core
         self._owns = isinstance(source, (str, bytes, os.PathLike))
         self.source_path = os.path.abspath(os.fspath(source)) if self._owns else None
-        self.doc = core.open(source, password) if self._owns else source
+        self.doc = core.load(source, password) if self._owns else source
         self.pages = list(pages) if pages is not None else list(range(1, self.doc.page_count + 1))
         if start_page is not None:
             self.pages = [p for p in self.pages if p >= start_page]

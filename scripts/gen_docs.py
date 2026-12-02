@@ -93,12 +93,12 @@ def coverage_page():
     for t in sorted(CATALOG, key=lambda x: x["name"]):
         cur = sorted(used.get(t["name"], []))
         n_cur += bool(cur)
-        one = f"`pypdfcraft.{t['name']}`" if t["name"] not in {"doc_open", "doc_close", "doc_list", "doc_save"} else "`pypdfcraft.open()` / `Document.save()`"
+        one = f"`pypdfcraft.{t['name']}`" if t["name"] not in {"doc_open", "doc_close", "doc_list", "doc_save"} else "`pypdfcraft.load()` / `Document.save()`"
         rows.append(f"| `{t['name']}` | {t['title']} | {', '.join(f'`{c}`' for c in cur) or '-'} | {one} |")
     rows += ["", f"**{n_cur} of {len(CATALOG)}** tools also have a curated friendly function.", "",
              "## Native (UniFFI) API", "",
              "| engine method | Python |", "|---|---|"]
-    native = [("MobileSession.open / close / documents / document", "`pypdfcraft.open()`, `Document.close()`, `pypdfcraft.documents()`"),
+    native = [("MobileSession.open / close / documents / document", "`pypdfcraft.load()`, `Document.close()`, `pypdfcraft.documents()`"),
               ("render_page", "`Document.render()`, `pypdfcraft.render()`"),
               ("page_plain_text / reading_blocks / find_in_page", "`Document.text()`, `.blocks()`, `.search()`; reading blocks drive `read_aloud()`, `to_audio()`, `ReadAloud`"),
               ("outline / links / comments / attachments / widgets", "`Document.outline()`, `.links()`, `.comments()`, `.attachments()`, `.widgets()`"),

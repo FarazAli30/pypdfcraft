@@ -1,26 +1,53 @@
-# Showing pages in a GUI (Tkinter / Qt)
+# Seeing and reading a PDF
 
-The engine renders pages to pixels; any toolkit can display them.
+## `pdf.view()` - read the text in the console
 
 ```python
-import base64, tkinter as tk, pypdfcraft as pdf
+import pypdfcraft as pdf
 
-doc, scale = pdf.open("a.pdf"), 1.5
-root = tk.Tk(); cv = tk.Canvas(root, bg="gray"); cv.pack(fill="both", expand=True)
-
-def show(page=1):
-    global ph
-    png = doc.render(page, scale).to_png_bytes()              # no Pillow needed
-    ph = tk.PhotoImage(data=base64.b64encode(png))             # keep a reference
-    cv.delete("all"); cv.create_image(0, 0, image=ph, anchor="nw")
-    for l in doc.lines(page):                                  # clickable line boxes
-        x0, y0, x1, y1 = [v * scale for v in l.rect]
-        cv.create_rectangle(x0, y0, x1, y1, outline="", tags=f"line{l.line}")
-show(1); root.mainloop()
+pdf.view("report.pdf")               # prints every page's text
+pdf.view("report.pdf", pages=[1, 2]) # only some pages (1-based; an int or a range works too)
 ```
 
-* **Zoom / pan:** `doc.render(page, scale, region=(x, y, w, h))` renders just a tile (device pixels at that scale).
-* **Click -> text:** `doc.nearest_glyph(page, x_pt, y_pt)`, `doc.word_at(page, x, y)`, `doc.text_rects(range)` give
-  selection geometry; divide canvas pixels by the render scale to get PDF points.
+Pages without a text layer (scans, pictures) are reported as such; run `pdf.ocr()` on the file to make them readable.
+`pdf.extract_text()` returns the same text as a string instead of printing it.
+
+## `pdf.preview()` - the real pages in a window
+
+```python
+pdf.preview("sample.pdf")                  # blocks until the window is closed
+pdf.preview("sample.pdf", page=5)          # start on page 5
+t = pdf.preview("sample.pdf", wait=False)  # returns a thread at once; the window runs in the background
+t.join()                                   # (optional) wait for it; not available on macOS, where Tk needs the main thread
+```
+
+Tkinter runs behind the scenes - you never touch it. It needs **Tkinter** and **Pillow**
+(`pip install pillow`; Linux: `sudo apt install python3-tk`; Termux: `pkg install python-tkinter`).
+
+* **Scroll mode** (default): drag to pan (mouse wheel works too). Pages are rendered only when they come near the screen and
+  a small cache is kept, so even huge files open instantly. The window re-fits the pages when it is resized or rotated.
+* **Select Text mode** (press *Mode: Scroll*): drag across text to select it. Two blue handles appear - drag them to adjust;
+  a **magnifier** (a real zoom of the page, with the highlight and a caret) floats above your finger while you drag.
+* **Copy** puts the selected text on the clipboard: Android clipboard (via `plyer`) -> Tk clipboard -> `termux-clipboard-set`.
+  If none is available the text is shown in a box so you can copy it by hand.
+
+## Building your own viewer
+
+The engine renders pages to pixels; any toolkit can display them. These are the building blocks `preview()` uses:
+
+```python
+with pdf.load("a.pdf") as doc:
+    img = doc.render(1, scale=1.5)                 # Image: .to_pil() / .to_numpy() / .save("p1.png")
+    tile = doc.render(1, 4.0, region=(x, y, w, h)) # just a tile, in device pixels at that scale (zoom / magnifier)
+
+    g = doc.nearest_glyph(1, x_pt, y_pt)           # glyph under a point (PDF points, top-left origin)
+    doc.glyph_rect(1, g)                           # (x0, y0, x1, y1) of that glyph: where a selection handle sits
+    doc.rects_between(1, g1, g2)                   # highlight rectangles of a selection, one per line
+    doc.text_between(1, g1, g2)                    # the selected text (glyph indices inclusive, either order)
+```
+
+Divide canvas pixels by the render scale to get PDF points. Page numbers are 1-based everywhere on `Document`.
+(The raw `doc.text_of(TextRange)` is lower level: its `TextRange` wants a **0-based** page and an **exclusive** `end`;
+`text_between` hides that.)
+
 * **Live edits:** after `doc.edit_line(...)` call `doc.render(...)` again - unsaved edits are rendered.
-* `Image.to_pil()` / `.to_numpy()` / `.save("p.png")` convert for other toolkits (`pip install "pypdfcraft[pil]"`).

@@ -310,6 +310,24 @@ class Document:
         """Flat ``[x0, y0, x1, y1, ...]`` highlight rectangles of a TextRange."""
         return self._s.text_rects(self.id, text_range)
 
+    def _glyph_range(self, page, first, last):
+        """Raw engine TextRange for glyphs ``first..last`` (both inclusive, any order) of a 1-based page.
+        (The engine itself wants a 0-based page and an exclusive end - this hides that.)"""
+        a, b = sorted((int(first), int(last)))
+        return native().TextRange(page=self._p(page), start=a, end=b + 1)
+
+    @_guard
+    def text_between(self, page, first, last):
+        """Text of glyphs ``first..last`` (inclusive, from :meth:`nearest_glyph`) on a 1-based page."""
+        return self._s.text_of(self.id, self._glyph_range(page, first, last))
+
+    @_guard
+    def rects_between(self, page, first, last):
+        """Highlight rectangles of glyphs ``first..last`` (inclusive): ``[(x0, y0, x1, y1), ...]`` in PDF
+        points, one per text line."""
+        flat = self._s.text_rects(self.id, self._glyph_range(page, first, last))
+        return [tuple(flat[i:i + 4]) for i in range(0, len(flat) - 3, 4)]
+
     # -- editing (real page text and embedded images; see pypdfcraft.editing) --------------------
     def lines(self, page=None):
         """Text lines with their numbers: ``[{page, line, text, rect, font, size}]``."""
@@ -398,8 +416,11 @@ class Document:
 
 
 @_guard
-def open(path, password=None):                      # noqa: A001  (mirrors builtins.open on purpose)
-    """Open a PDF -> :class:`Document`.  Use as a context manager to close automatically."""
+def load(path, password=None):
+    """Load a PDF as a :class:`Document` object (use ``with`` to close it automatically).
+
+    This is the low-level entry point for full control; to *read* a PDF use ``pypdfcraft.view()``,
+    to *see* it use ``pypdfcraft.preview()``."""
     import os
     s = session()
     path = os.path.abspath(os.path.expanduser(os.fspath(path)))     # the engine requires absolute paths

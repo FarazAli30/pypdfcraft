@@ -17,5 +17,5 @@ engine library was found and whether it loads.
 | `OcrModelsMissing` | `pip install "pypdfcraft[ocr]"` or `pypdfcraft.install_models()`. |
 | `TextNotFound` | The text is not in the page's text layer (scanned page: run `ocr()`), or the phrase wraps across lines (`mode="paragraph"`). |
 | Text edit refused for a character | The font cannot represent it and no standard font covers that script; use a different text or font. |
-| `UserWarning: closed with unsaved changes` | You edited inside `with pdf.open(...)` without `doc.save(path)`; use `pdf.edit(...)` which saves for you. |
+| `UserWarning: closed with unsaved changes` | You edited inside `with pdf.load(...)` without `doc.save(path)`; use `pdf.edit(...)` which saves for you. |
 | Windows: `ImportError`/DLL load failed | Install the 64-bit Python wheel matching your Python's CPU (`win_amd64` vs `win_arm64`). |

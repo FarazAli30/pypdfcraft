@@ -442,6 +442,38 @@ Differences between two PDFs (tool ``doc_compare``).
 
 ## Read
 
+### `view`
+
+```python
+pypdfcraft.view(src, pages=None, password=None)
+```
+
+Print the text of a PDF in the console (text-based PDFs).
+
+    view("report.pdf")              # every page
+    view("report.pdf", pages=[1, 2])  # only some pages (1-based; a single int or a range works too)
+
+Pages that carry no text layer (scans / pictures) are reported as such - run ``ocr()`` on the file
+to make them readable, or ``preview()`` to look at them.  Use ``extract_text()`` to get the text as a
+string instead of printing it, and ``preview()`` to see the real pages in a window.
+
+### `preview`
+
+```python
+pypdfcraft.preview(src, password=None, *, page=1, title=None, wait=True)
+```
+
+Open the real PDF pages in a window (Tkinter runs behind the scenes - you never touch it).
+
+    preview("sample.pdf")
+
+Scroll by dragging (or the mouse wheel).  Press **Mode: Scroll** to switch to *Select Text*: drag over
+text to select it, move the two blue handles to adjust (a magnifier follows your finger), then press
+**Copy**.  ``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed;
+``wait=False`` returns a thread straight away and the window runs in the background (not on macOS).
+
+Needs Tkinter and Pillow (``pip install pillow``).
+
 ### `info`
 
 ```python

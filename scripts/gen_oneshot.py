@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "src" / "pypdfcraft" / "data" / "tools_catalog.json"
 OUT = ROOT / "src" / "pypdfcraft" / "oneshot.py"
 
-SKIP = {"doc_open", "doc_close", "doc_list", "doc_save"}        # session management: use pypdfcraft.open()
+SKIP = {"doc_open", "doc_close", "doc_list", "doc_save"}        # session management: use pypdfcraft.load()
 DOC_KEYS = ("doc",)
 PY = {"integer": "int", "number": "float", "string": "str", "boolean": "bool", "array": "list", "object": "dict"}
 

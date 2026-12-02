@@ -21,6 +21,8 @@ print(r.out, r.bytes_before, r.bytes_after)
 ## Common tasks
 
 ```python
+pdf.view("a.pdf")                                  # print the text of a PDF
+pdf.preview("a.pdf")                               # open the real pages in a window (select + copy text)
 pdf.merge(["a.pdf", "b.pdf", "scan.png"])          # a_merged.pdf (images and Office files work too)
 pdf.split("book.pdf", every=10)                    # book_parts/book-part1.pdf ...
 pdf.extract_pages("a.pdf", [1, 4, 5])
@@ -43,7 +45,7 @@ pdf.replace_image("a.pdf", page=1, image=2, file="logo.png")
 ## Work on an open document
 
 ```python
-with pdf.open("a.pdf") as doc:                     # password="..." for encrypted files
+with pdf.load("a.pdf") as doc:                     # password="..." for encrypted files
     print(doc.page_count, doc.metadata)
     print(doc.text(1))
     doc.page.rotate(degrees=90, pages=[1])         # any engine tool: doc.<tool>(...) / doc.<group>.<tool>(...)
