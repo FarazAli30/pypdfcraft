@@ -26,19 +26,26 @@ def _registry_or_none():
 
 
 def search(text):
-    """Find functions and engine tools by keyword -> ``[(kind, name, summary)]``."""
+    """Find functions and engine tools by keyword -> ``[(kind, name, summary)]`` (name matches come first)."""
     q = text.lower()
-    hits = []
+    named, described = [], []
     for name in sorted(_all_names()):
         fn = _lookup(name)
-        if callable(fn) and not isinstance(fn, type) and (q in name or q in (inspect.getdoc(fn) or "").lower()):
-            hits.append(("function", name, _first(fn)))
+        if callable(fn) and not isinstance(fn, type):
+            hit = ("function", name, _first(fn))
+            if q in name:
+                named.append(hit)
+            elif q in (inspect.getdoc(fn) or "").lower():
+                described.append(hit)
     reg = _registry_or_none()
     if reg:
         for n, t in sorted(reg.tools.items()):
-            if q in n or q in (t.title or "").lower() or q in (t.info.description or "").lower():
-                hits.append(("tool", n, t.title))
-    return hits
+            hit = ("tool", n, t.title)
+            if q in n:
+                named.append(hit)
+            elif q in (t.title or "").lower() or q in (t.info.description or "").lower():
+                described.append(hit)
+    return named + described
 
 
 def help(topic=None):                                   # noqa: A001

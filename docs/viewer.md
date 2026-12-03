@@ -24,12 +24,38 @@ t.join()                                   # (optional) wait for it; not availab
 Tkinter runs behind the scenes - you never touch it. It needs **Tkinter** and **Pillow**
 (`pip install pillow`; Linux: `sudo apt install python3-tk`; Termux: `pkg install python-tkinter`).
 
+> **Pydroid 3:** add the line `import tkinter` at the top of the script you run. Pydroid only switches on its GUI support
+> when it sees that import in the *main* script (an import inside a library is not enough), otherwise `Tk()` is an empty
+> shell and `preview()` stops with an explanation:
+>
+> ```python
+> import tkinter          # <- lets Pydroid 3 enable GUI mode
+> import pypdfcraft as pdf
+> pdf.preview("sample.pdf")
+> ```
+
 * **Scroll mode** (default): drag to pan (mouse wheel works too). Pages are rendered only when they come near the screen and
   a small cache is kept, so even huge files open instantly. The window re-fits the pages when it is resized or rotated.
 * **Select Text mode** (press *Mode: Scroll*): drag across text to select it. Two blue handles appear - drag them to adjust;
   a **magnifier** (a real zoom of the page, with the highlight and a caret) floats above your finger while you drag.
 * **Copy** puts the selected text on the clipboard: Android clipboard (via `plyer`) -> Tk clipboard -> `termux-clipboard-set`.
   If none is available the text is shown in a box so you can copy it by hand.
+
+## Reading aloud in the window
+
+The second toolbar is a player. It needs a speech engine (see [read-aloud](read-aloud.md)); the window shows only the PDF.
+
+| Button | What it does |
+|---|---|
+| **Play** | starts at the first paragraph on screen; the same button then becomes **Pause** and **Resume** |
+| **Prev / Next** | skip to the previous / next paragraph (also while playing) |
+| **Stop** | ends reading and clears the highlight |
+| **- / +** | slower / faster (restarts the current paragraph at the new speed) |
+
+The paragraph being spoken is highlighted on the page in real time (and the exact word, with engines that report word
+positions) and the page scrolls to follow it - drag or scroll yourself and it stops following until the next paragraph.
+**Tap any paragraph while reading to jump there.** `pdf.preview("a.pdf", autoplay=True)` (or `pdf.read_aloud("a.pdf",
+show=True)`) opens the window and starts reading at once. On a narrow phone screen the player wraps onto two rows.
 
 ## Building your own viewer
 

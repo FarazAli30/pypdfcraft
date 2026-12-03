@@ -3,15 +3,31 @@
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 The `Engine` line is the PdfCraft Rust engine version the wheels are built from.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-02
+Engine: PdfCraft 0.18.1
 
 ### Added
 * `pypdfcraft.view(src, pages=None)`: prints the text of a text-based PDF (and says so for scanned pages).
 * `pypdfcraft.preview(src, page=1, wait=True)`: a real PDF preview window (Tkinter + Pillow, used behind the scenes) with lazy page
   rendering, touch-friendly text selection (adjustable handles), an Android-style **magnifier** while selecting, and a working
   **Copy** button (Android clipboard via plyer, Tk clipboard, termux-api, or a manual-copy box as the last resort).
+  On Pydroid 3 the script that calls it needs a line `import tkinter` (Pydroid only enables GUI mode then); without it `preview()`
+  stops with an explanation instead of a cryptic error.
 * `Document.text_between(page, first, last)` and `Document.rects_between(...)`: selected text / highlight rectangles for a glyph
   range, with 1-based pages and inclusive glyph indices (the raw `TextRange` wants a 0-based page and an exclusive end).
+
+* **Read-aloud player in `preview()`**: a second toolbar with Play / Pause / Resume, Prev / Next paragraph, Stop and speed. The
+  paragraph being read is highlighted on the page in real time (the word too, where the engine reports it) and followed by
+  scrolling; tap a paragraph to jump there. `preview(..., autoplay=True, rate=, backend=)` and `read_aloud(..., show=True)`.
+* `android` speech engine (`pyjnius`, used first on Android): keeps one `TextToSpeech` alive so stop / pause / skip silence the
+  voice immediately and the end of each paragraph is detected with `isSpeaking()`. plyer cannot stop speech and creates a new
+  engine per sentence.
+
+### Fixed
+* `read_aloud()`: the `plyer` engine claimed to be available whenever `plyer` could be imported, then crashed with a bare
+  `NotImplementedError` (plus a long plyer traceback) where Android cannot be reached - e.g. Pydroid 3's terminal mode (`No JNIEnv
+  available in Terminal`). It now checks quietly whether it can really speak, falls through to the next engine, and otherwise raises
+  `NoSpeechEngine` with instructions.
 
 ### Changed
 * **`pypdfcraft.open()` was removed** (it was easily confused with Python's built-in `open`). Use `view()` to read, `preview()` to

@@ -14,7 +14,21 @@ pdf.replace_image("a.pdf", page=1, image=2, file="logo.png")
 pdf.convert("report.pdf", "docx")                 # also xlsx, pptx, html, md, txt, png, jpg
 pdf.ocr("scan.pdf")                               # searchable PDF   (pip install "pypdfcraft[ocr]")
 pdf.read_aloud("book.pdf")                        # speak it with the system voice; pdf.to_audio() -> .wav
+pdf.view("book.pdf")                              # print the text of a PDF in the console
+pdf.preview("book.pdf")                           # real-page preview window: select text (magnifier) + Copy
 ```
+
+### What's new in 0.5.0
+* **`pdf.view("a.pdf")`** prints a PDF's text; **`pdf.preview("a.pdf")`** opens the real pages in a window (Tkinter runs behind the scenes) with
+  touch-friendly text selection - adjustable handles and an Android-style magnifier - and a working Copy button.
+* **Read-aloud player** in the preview window: Play / Pause / Resume, Prev / Next paragraph, Stop, speed, live paragraph highlight
+  and auto-scroll, tap a paragraph to jump. `pdf.read_aloud("a.pdf", show=True)` opens it. New `android` speech engine (pyjnius) so
+  pause/skip/stop silence the voice instantly.
+* **Breaking:** `pdf.open()` was removed (it clashed with Python's built-in `open`). Use `pdf.load("a.pdf")` for a `Document` object:
+  `with pdf.load("a.pdf") as doc: ...`.
+* New `Document.text_between()` / `Document.rects_between()` for building your own selection UI.
+* `read_aloud()` no longer crashes with a raw `NotImplementedError` when Android speech is unreachable; it explains what to do.
+* **Pydroid 3:** put `import tkinter` at the top of the script you run - Pydroid only enables GUI mode when it sees that import in the main script.
 
 ### Install
 
@@ -29,11 +43,11 @@ Check your setup any time with `python -m pypdfcraft diagnose`.
 
 ### Highlights
 * **One-call functions, optional output paths** - a new `name_<what>.pdf` is created next to the source and nothing is ever overwritten.
-* **All 186 engine tools** reachable: `pdf.apply("a.pdf", "<tool>", ...)`, typed one-shot functions, or `doc.<tool>()` on an open document.
+* **All 186 engine tools** reachable: `pdf.apply("a.pdf", "<tool>", ...)`, typed one-shot functions, or `doc.<tool>()` on a loaded document.
 * **Text and image editing** like the PdfCraft Android app: `show_lines`, `edit_line`, `replace_text`, `replace_image`, `move_image` ...
 * **Sign, comment, forms, Bates numbering, sanitize, PDF/A check, accessibility, measuring**, and more ([function reference](https://FarazAli30.github.io/pypdfcraft/api/)).
 * **Read aloud** with word rectangles for highlighting; **OCR** with models shipped as a separate wheel.
-* Render pages to PNG / NumPy / Pillow - handy for building a viewer (Tkinter, Qt).
+* **Preview window** (`pdf.preview`) and `pdf.view`; render pages to PNG / NumPy / Pillow to build a viewer of your own (Tkinter, Qt).
 * Wheels are `py3-none-<platform>`: **one wheel per OS/CPU that works on every Python >= 3.9**.
 
 ### Platforms

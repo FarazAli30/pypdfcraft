@@ -4,7 +4,7 @@
 2. Make sure `main` is green (CI also checks that the generated files are current).
 3. Tag and push:
    ```bash
-   git tag v0.4.0 && git push origin v0.4.0
+   git tag v0.5.0 && git push origin v0.5.0
    ```
 4. `release.yml` then: verifies tag == package version -> runs `wheels.yml` (12 native builds, smoke tests, models wheel)
    -> publishes every wheel to PyPI -> creates a GitHub Release with all wheels, the Termux/Pydroid wheels and

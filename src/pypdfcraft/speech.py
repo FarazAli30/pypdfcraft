@@ -338,16 +338,145 @@ class Pyttsx3Backend(Backend):
         return [v.name for v in pyttsx3.init().getProperty("voices")]
 
 
+class AndroidBackend(Backend):
+    """Android's own TextToSpeech through ``pyjnius`` (Pydroid 3 in GUI mode, Kivy, Chaquopy ...).
+
+    One engine is kept alive, so :meth:`stop` (pause / skip) silences the speech at once, and the end of every
+    utterance is detected with ``isSpeaking()`` instead of a timer.  (plyer cannot do either: it has no stop and
+    creates a new engine for every sentence.)  Word positions are not reported."""
+    name = "android"
+    _java = None                                               # (TextToSpeech, Locale, context) | False once tried
+
+    def __init__(self):
+        self._tts = None
+        self._stopped = threading.Event()
+
+    @classmethod
+    def _load(cls):
+        """Java classes and an Android context, or None when Java is unreachable (no JNI: terminal mode)."""
+        if cls._java is None:
+            import contextlib
+            import io
+            cls._java = False
+            if _is_android():
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                        from jnius import autoclass
+                        tts_cls = autoclass("android.speech.tts.TextToSpeech")
+                        locale = autoclass("java.util.Locale")
+                        ctx = None
+                        try:                                   # the lookup plyer uses (works on Pydroid)
+                            from plyer.platforms.android import activity as ctx
+                        except Exception:                      # noqa: BLE001
+                            ctx = None
+                        if ctx is None:
+                            ctx = autoclass("android.app.ActivityThread").currentApplication()
+                    if ctx is not None:
+                        cls._java = (tts_cls, locale, ctx)
+                except Exception:                              # noqa: BLE001
+                    cls._java = False
+        return cls._java or None
+
+    def available(self):
+        return self._load() is not None
+
+    def _engine(self):
+        if self._tts is None:
+            tts_cls, _locale, ctx = self._load()
+            self._tts = tts_cls(ctx, None)                     # becomes ready a moment later
+        return self._tts
+
+    def speak(self, text, *, rate=1.0, volume=1.0, voice=None, language=None, on_word=None):
+        tts_cls, locale, _ctx = self._load()
+        tts = self._engine()
+        self._stopped.clear()
+        try:
+            tts.setSpeechRate(float(_clamp(rate, 0.1, 4.0)))
+            if language:
+                tts.setLanguage(locale.forLanguageTag(language))
+        except Exception:                                      # noqa: BLE001
+            pass
+        t0 = time.monotonic()
+        while True:                                            # speak() returns -1 (ERROR) until the engine is ready
+            if self._stopped.is_set():
+                return
+            try:
+                status = tts.speak(text, tts_cls.QUEUE_FLUSH, None, "pypdfcraft")
+            except Exception:                                  # noqa: BLE001  (very old Android: 3-argument form)
+                status = tts.speak(text, tts_cls.QUEUE_FLUSH, None)
+            if status == 0:
+                break
+            if time.monotonic() - t0 > 10:
+                raise NoSpeechEngine("Android's speech engine did not start - is a text-to-speech engine installed "
+                                     "and enabled (Settings > Accessibility > Text-to-speech output)?")
+            time.sleep(0.1)
+        t0 = time.monotonic()
+        limit = estimate_seconds(text, rate) * 3 + 5
+        busy = False
+        while not self._stopped.is_set() and time.monotonic() - t0 < limit:
+            if tts.isSpeaking():
+                busy = True
+            elif busy or time.monotonic() - t0 > 2.5:          # finished (or it never started)
+                return
+            time.sleep(0.1)
+
+    def stop(self):
+        self._stopped.set()
+        if self._tts is not None:
+            try:
+                self._tts.stop()
+            except Exception:                                  # noqa: BLE001
+                pass
+
+    def shutdown(self):
+        self.stop()
+        if self._tts is not None:
+            try:
+                self._tts.shutdown()
+            except Exception:                                  # noqa: BLE001
+                pass
+            self._tts = None
+
+    def voices(self):
+        try:
+            return sorted(str(v.getName()) for v in self._engine().getVoices().toArray())
+        except Exception:                                      # noqa: BLE001
+            return []
+
+
 class PlyerBackend(Backend):
     """``pip install plyer``: the platform speech service on Android / iOS (no completion callback: timed)."""
     name = "plyer"
+    _works = None                                              # probe result, shared by all instances
 
     def available(self):
-        return _importable("plyer")
+        if not _importable("plyer"):
+            return False
+        if PlyerBackend._works is None:
+            PlyerBackend._works = self._probe()
+        return PlyerBackend._works
+
+    @staticmethod
+    def _probe():
+        """plyer *imports* fine on Android even when it cannot speak (no JNI, e.g. Pydroid's terminal mode).
+        Ask it quietly whether a real speech implementation loaded (plyer prints a traceback when it did not)."""
+        import contextlib
+        import io
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                from plyer import tts
+                from plyer.facades import TTS
+                impl = tts._speak                              # the Proxy loads the platform class here
+            return getattr(impl, "__func__", None) is not TTS._speak
+        except Exception:                                      # noqa: BLE001
+            return False
 
     def speak(self, text, *, rate=1.0, volume=1.0, voice=None, language=None, on_word=None):
         from plyer import tts
-        tts.speak(text)
+        try:
+            tts.speak(text)
+        except NotImplementedError as e:
+            raise NoSpeechEngine("plyer cannot reach the speech service here. " + _android_hint()) from e
         self._stop = threading.Event()
         self._stop.wait(estimate_seconds(text, rate) + 0.5)
 
@@ -384,11 +513,25 @@ class CallableBackend(Backend):
 
 
 BACKENDS = {b.name: b for b in (EspeakBackend, SayBackend, SapiBackend, SpdSayBackend, TermuxBackend,
-                                Pyttsx3Backend, PlyerBackend)}
+                                AndroidBackend, Pyttsx3Backend, PlyerBackend)}
 
 
 def _is_android():
     return sys.platform == "android" or "ANDROID_ROOT" in os.environ or hasattr(sys, "getandroidapilevel")
+
+
+def _is_pydroid():
+    return "pydroid" in (sys.prefix + sys.executable + os.path.dirname(os.__file__)).lower()
+
+
+def _android_hint():
+    """What to do when Android's speech service cannot be reached."""
+    if _is_pydroid():
+        return ("Pydroid 3 only gives Python access to Android (needed for speech) when its GUI mode is on - the error "
+                "'No JNIEnv available in Terminal' means it is off.  Put the line `import tkinter` at the top of the "
+                "script you run (Pydroid switches GUI mode on when it sees that import), run it with the editor's "
+                "Run button.")
+    return "Termux: `pkg install termux-api` (+ the Termux:API app); other Android Pythons: pip install pyjnius"
 
 
 def get_backend(spec=None):
@@ -403,10 +546,11 @@ def get_backend(spec=None):
             raise ValueError(f"unknown speech backend {name!r}; choose from {', '.join(BACKENDS)}")
         b = BACKENDS[name]()
         if not b.available():
-            raise NoSpeechEngine(f"the '{name}' speech engine is not available on this machine")
+            extra = (" " + _android_hint()) if name in ("android", "plyer", "termux") and _is_android() else ""
+            raise NoSpeechEngine(f"the '{name}' speech engine is not available on this machine." + extra)
         return b
     if _is_android():
-        order = (TermuxBackend, PlyerBackend, Pyttsx3Backend)
+        order = (TermuxBackend, AndroidBackend, PlyerBackend, Pyttsx3Backend)
     elif sys.platform == "win32":
         order = (SapiBackend, Pyttsx3Backend)
     elif sys.platform == "darwin":
@@ -420,7 +564,7 @@ def get_backend(spec=None):
     hint = {"win32": "Windows should have built-in speech: is PowerShell on PATH? or: pip install pyttsx3",
             "darwin": "macOS should have `say`; or: pip install pyttsx3"}.get(sys.platform, "")
     if _is_android():
-        hint = "Termux: `pkg install termux-api` (+ the Termux:API app); Pydroid/others: pip install plyer"
+        hint = _android_hint()
     elif not hint:
         hint = "install espeak-ng (e.g. `sudo apt install espeak-ng`) or `pip install pyttsx3`"
     raise NoSpeechEngine("No text-to-speech engine found. " + hint)
@@ -471,6 +615,9 @@ class ReadAloud:
 
     def close(self):
         self.stop()
+        shutdown = getattr(self._backend, "shutdown", None)
+        if shutdown is not None:
+            shutdown()
         if self._owns:
             try:
                 self.doc.close(discard_changes=True)
@@ -671,15 +818,21 @@ def reading_text(src, pages=None, *, password=None):
 
 
 def read_aloud(src, pages=None, *, voice=None, language=None, rate=1.0, volume=1.0, backend=None, password=None,
-               on_paragraph=None, on_word=None, wait=True):
+               on_paragraph=None, on_word=None, wait=True, show=False):
     """Speak the PDF's text in reading order with the system voice (see the module docs for the engines).
 
         read_aloud("book.pdf")                       # everything
         read_aloud("book.pdf", pages=[3, 4], rate=1.3, voice="en-us")
+        read_aloud("book.pdf", show=True)            # in a window: Play/Pause/Resume/Prev/Next/Stop buttons and the
+                                                     # paragraph being read highlighted (this is ``preview(autoplay=True)``)
 
     Returns the :class:`ReadAloud` controller (``stop()``, ``pause()``, ``forward()`` ...); with ``wait=False`` it
     keeps reading in the background.  Raises :class:`NoSpeechEngine` if the machine has no speech engine and
     ``PdfCraftError`` if there is no text (scanned pages: run ``ocr()`` first)."""
+    if show:
+        from . import viewer
+        first = min(pages) if pages is not None and len(list(pages)) else 1
+        return viewer.preview(src, password, page=first, wait=wait, autoplay=True, rate=rate, backend=backend)
     r = ReadAloud(src, pages=pages, voice=voice, language=language, rate=rate, volume=volume, backend=backend,
                   password=password, on_paragraph=on_paragraph, on_word=on_word)
     if not r.paragraphs:

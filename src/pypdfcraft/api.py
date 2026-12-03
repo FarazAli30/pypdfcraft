@@ -193,19 +193,29 @@ def view(src, pages=None, password=None):
         print(t if t else "(no text on this page - scanned or picture only)")
 
 
-def preview(src, password=None, *, page=1, title=None, wait=True):
+def preview(src, password=None, *, page=1, title=None, wait=True, autoplay=False, rate=1.0, backend=None):
     """Open the real PDF pages in a window (Tkinter runs behind the scenes - you never touch it).
 
         preview("sample.pdf")
+        preview("sample.pdf", autoplay=True)      # start reading aloud at once
 
-    Scroll by dragging (or the mouse wheel).  Press **Mode: Scroll** to switch to *Select Text*: drag over
-    text to select it, move the two blue handles to adjust (a magnifier follows your finger), then press
-    **Copy**.  ``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed;
-    ``wait=False`` returns a thread straight away and the window runs in the background (not on macOS).
+    Scroll by dragging (or the mouse wheel).  **Mode: Scroll** switches to *Select Text*: drag over text to select
+    it, move the two blue handles to adjust (a magnifier follows your finger), then press **Copy**.
 
-    Needs Tkinter and Pillow (``pip install pillow``)."""
+    **Read aloud** (second toolbar): *Play* reads from the first paragraph on screen, then the same button becomes
+    *Pause* and *Resume*; *Prev* / *Next* skip a paragraph, *Stop* ends, *-* / *+* change the speed.  The paragraph
+    being spoken is highlighted on the page and followed by scrolling; tap any paragraph while reading to jump there.
+    ``rate`` is the starting speed and ``backend`` the speech engine (see ``read_aloud``).
+
+    ``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed; ``wait=False`` returns a
+    thread straight away and the window runs in the background (not on macOS).
+
+    Needs Tkinter and Pillow (``pip install pillow``).  **Pydroid 3:** put a line ``import tkinter`` at the top of the
+    script you run - Pydroid only enables GUI mode (and Java access, needed for speech) when it sees that import in
+    the main script."""
     from . import viewer
-    return viewer.preview(src, password, page=page, title=title, wait=wait)
+    return viewer.preview(src, password, page=page, title=title, wait=wait, autoplay=autoplay, rate=rate,
+                          backend=backend)
 
 
 def info(src, password=None):

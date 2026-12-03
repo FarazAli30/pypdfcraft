@@ -460,19 +460,28 @@ string instead of printing it, and ``preview()`` to see the real pages in a wind
 ### `preview`
 
 ```python
-pypdfcraft.preview(src, password=None, *, page=1, title=None, wait=True)
+pypdfcraft.preview(src, password=None, *, page=1, title=None, wait=True, autoplay=False, rate=1.0, backend=None)
 ```
 
 Open the real PDF pages in a window (Tkinter runs behind the scenes - you never touch it).
 
     preview("sample.pdf")
+    preview("sample.pdf", autoplay=True)      # start reading aloud at once
 
-Scroll by dragging (or the mouse wheel).  Press **Mode: Scroll** to switch to *Select Text*: drag over
-text to select it, move the two blue handles to adjust (a magnifier follows your finger), then press
-**Copy**.  ``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed;
-``wait=False`` returns a thread straight away and the window runs in the background (not on macOS).
+Scroll by dragging (or the mouse wheel).  **Mode: Scroll** switches to *Select Text*: drag over text to select
+it, move the two blue handles to adjust (a magnifier follows your finger), then press **Copy**.
 
-Needs Tkinter and Pillow (``pip install pillow``).
+**Read aloud** (second toolbar): *Play* reads from the first paragraph on screen, then the same button becomes
+*Pause* and *Resume*; *Prev* / *Next* skip a paragraph, *Stop* ends, *-* / *+* change the speed.  The paragraph
+being spoken is highlighted on the page and followed by scrolling; tap any paragraph while reading to jump there.
+``rate`` is the starting speed and ``backend`` the speech engine (see ``read_aloud``).
+
+``page`` = page to start on.  ``wait=True`` (default) returns when the window is closed; ``wait=False`` returns a
+thread straight away and the window runs in the background (not on macOS).
+
+Needs Tkinter and Pillow (``pip install pillow``).  **Pydroid 3:** put a line ``import tkinter`` at the top of the
+script you run - Pydroid only enables GUI mode (and Java access, needed for speech) when it sees that import in
+the main script.
 
 ### `info`
 
@@ -935,13 +944,15 @@ Detect the page corners of a document in a photo.
 ### `read_aloud`
 
 ```python
-pypdfcraft.read_aloud(src, pages=None, *, voice=None, language=None, rate=1.0, volume=1.0, backend=None, password=None, on_paragraph=None, on_word=None, wait=True)
+pypdfcraft.read_aloud(src, pages=None, *, voice=None, language=None, rate=1.0, volume=1.0, backend=None, password=None, on_paragraph=None, on_word=None, wait=True, show=False)
 ```
 
 Speak the PDF's text in reading order with the system voice (see the module docs for the engines).
 
     read_aloud("book.pdf")                       # everything
     read_aloud("book.pdf", pages=[3, 4], rate=1.3, voice="en-us")
+    read_aloud("book.pdf", show=True)            # in a window: Play/Pause/Resume/Prev/Next/Stop buttons and the
+                                                 # paragraph being read highlighted (this is ``preview(autoplay=True)``)
 
 Returns the :class:`ReadAloud` controller (``stop()``, ``pause()``, ``forward()`` ...); with ``wait=False`` it
 keeps reading in the background.  Raises :class:`NoSpeechEngine` if the machine has no speech engine and

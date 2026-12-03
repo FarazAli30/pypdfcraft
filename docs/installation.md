@@ -37,7 +37,7 @@ PyPI cannot serve a `linux_*` wheel, so download the file that matches `uname -m
 [GitHub Release](https://github.com/FarazAli30/pypdfcraft/releases) (`aarch64` = 64-bit phones) and install it:
 
 ```bash
-pip install pypdfcraft-0.4.0-py3-none-linux_aarch64.whl
+pip install pypdfcraft-0.5.0-py3-none-linux_aarch64.whl
 ```
 
 Pydroid 3: *Pip* menu -> *Install* -> pick the downloaded `.whl`, or copy the `pypdfcraft` folder out of the wheel

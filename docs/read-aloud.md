@@ -50,7 +50,8 @@ timed estimates (proportional to word length) because those tools do not report 
 | `sapi` | Windows | built in (PowerShell + System.Speech) | wav | estimated |
 | `pyttsx3` | any | `pip install "pypdfcraft[speech]"` | yes | exact |
 | `termux` | Android (Termux) | `pkg install termux-api` + the Termux:API app | no | estimated |
-| `plyer` | Android / iOS | `pip install plyer` | no | estimated |
+| `android` | Android (Pydroid 3 GUI mode, Kivy, Chaquopy) | `pyjnius` (comes with Pydroid) | no | timed; **stop / pause work instantly** |
+| `plyer` | Android / iOS | `pip install plyer` | no | estimated; cannot stop |
 | `spd-say` | Linux | speech-dispatcher | no | estimated |
 
 The engine is picked automatically for your platform; choose one with `backend="pyttsx3"` or the environment variable
@@ -67,3 +68,10 @@ Command line: `python -m pypdfcraft read book.pdf --pages 1-3 --rate 1.2` and `.
 * Use the document only from one thread at a time: `play(wait=False)` reads in a background thread.
 * Android engines (`termux`, `plyer`) are provided on a best-effort basis; `espeak`, the audio export and the whole
   reading pipeline are covered by tests.
+* **Pydroid 3:** Android speech needs Java access, which Pydroid only provides in its GUI mode (in plain terminal mode you get
+  `No JNIEnv available in Terminal`). Put the line `import tkinter` at the top of the script you run so Pydroid switches GUI
+  mode on, and run it with the editor's Run button. The `android` engine is used automatically; unlike plyer it keeps one
+  speech engine alive, so pause / skip / stop silence the voice at once and each paragraph ends exactly when the voice does.
+  Without a working engine `read_aloud()` raises `NoSpeechEngine` with these instructions.
+* **Window with buttons:** `read_aloud("a.pdf", show=True)` (same as `preview("a.pdf", autoplay=True)`) - Play/Pause/Resume,
+  Prev/Next paragraph, Stop, speed, live highlight: see [viewer](viewer.md).

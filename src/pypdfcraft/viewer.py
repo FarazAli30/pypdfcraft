@@ -5,7 +5,9 @@ dependency-free.  Users never touch Tkinter: they call ``pypdfcraft.preview("a.p
 
 * Pages are rendered lazily (only the ones near the screen, small cache) - big PDFs open instantly.
 * Mode button: *Scroll* (drag = pan) / *Select Text* (drag = select, blue handles to adjust, magnifier).
-* Copy button: Android clipboard (plyer) -> Tk clipboard -> termux-api -> a dialog with selectable text.
+* Copy button: Tk clipboard -> termux-api -> a dialog with selectable text.
+* Read-aloud player (second toolbar): Prev / Play-Pause-Resume / Stop / Next / speed.  The paragraph being spoken is
+  highlighted on the page in real time and followed by scrolling; tap any paragraph while playing to jump there.
 """
 import os
 import subprocess
@@ -26,6 +28,8 @@ MAG_GAP = 34          # px between the selected line and the magnifier above it
 HANDLE_DROP = 16      # px: handle circle centre below the bottom of its glyph
 HANDLE_R = 10         # px: handle circle radius
 HIT_R = 40            # px: touch tolerance around a handle
+READ_PARA = "#ffd54f"     # paragraph being read aloud
+READ_WORD = "#ff9800"     # word being read (engines that report word positions)
 HIGHLIGHT = "#3399ff"
 HANDLE = "#087cff"
 
@@ -49,7 +53,17 @@ def _gui():
     return tk, Image, ImageDraw, ImageTk
 
 
-def preview(src, password=None, *, page=1, title=None, wait=True):
+_NO_GUI = (
+    "preview() could not start the Tk GUI (Tk() returned an empty shell).\n"
+    "This is what Pydroid 3 does when its GUI mode is off: Pydroid only enables Tkinter if the script you press Run on\n"
+    "contains a line with just `import tkinter`.  Add it to the top of that script:\n\n"
+    "    import tkinter\n"
+    "    import pypdfcraft as pdf\n"
+    "    pdf.preview(\"sample.pdf\")\n\n"
+    "(and use the editor's yellow Run button - tkinter programs do not work from Pydroid's Terminal).")
+
+
+def preview(src, password=None, *, page=1, title=None, wait=True, autoplay=False, rate=1.0, backend=None):
     """Implementation of :func:`pypdfcraft.preview`."""
     gui = _gui()                                   # fail early, in the caller's thread
     owns = not isinstance(src, core.Document)
@@ -70,7 +84,9 @@ def preview(src, password=None, *, page=1, title=None, wait=True):
                 root = tk.Tk()
             except tk.TclError as e:
                 raise PdfCraftError(f"preview() could not open a window ({e}). Is there a display?") from e
-            _Viewer(root, doc, gui, heading, page)
+            if getattr(root, "tk", None) is None:      # Pydroid 3 outside GUI mode: Tk() "works" but is hollow
+                raise PdfCraftError(_NO_GUI)
+            _Viewer(root, doc, gui, heading, page, autoplay=autoplay, rate=rate, backend=backend)
             root.mainloop()
         finally:
             if owns:
@@ -98,7 +114,7 @@ class _Page:
 
 
 class _Viewer:
-    def __init__(self, root, doc, gui, title, start_page):
+    def __init__(self, root, doc, gui, title, start_page, *, autoplay=False, rate=1.0, backend=None):
         self.root, self.doc = root, doc
         self.tk, self.PILImage, self.ImageDraw, self.ImageTk = gui
         tk = self.tk
@@ -120,6 +136,20 @@ class _Viewer:
         self._mag_photo = None
         self._mag_t = 0.0
         self._upd_job = self._cfg_job = self._mag_job = None
+        # read-aloud player
+        self.reader = None
+        self.rd_state = "idle"                 # idle | playing | paused
+        self.rate = float(rate)
+        self._backend_spec = backend
+        self._rd_lock = threading.Lock()
+        self._rd_cur = None                    # (paragraph index, page, flat rects) - written by the speech thread
+        self._rd_word = None                   # (page, rect)
+        self._rd_drawn = None
+        self._rd_by_page = {}
+        self._follow = True
+        self._pressed = False
+        self._tap = None
+        self._poll_job = None
 
         # ---- toolbar
         bar = tk.Frame(root, bg="#1e1e1e")
@@ -132,6 +162,24 @@ class _Viewer:
         self.copy_btn = tk.Button(bar, text="Copy", bg="#1976d2", fg="white", relief="flat",
                                   padx=20, pady=8, command=self.copy_selection)
         self.copy_btn.pack(side="right", padx=6, pady=4)
+
+        # ---- read-aloud player
+        pbar = tk.Frame(root, bg="#262626")
+        pbar.pack(side="top", fill="x")
+        self.prev_btn = self._pbutton(pbar, "|< Prev", lambda: self._goto(-1))
+        self.play_btn = self._pbutton(pbar, "Play", self.toggle_play, bg="#2e7d32", width=7)
+        self.stop_btn = self._pbutton(pbar, "Stop", self.stop_reading)
+        self.next_btn = self._pbutton(pbar, "Next >|", lambda: self._goto(1))
+        self.speed_var = tk.StringVar(value=f"{self.rate:.1f}x")
+        self.progress_var = tk.StringVar(value="")
+        self._pbar = pbar
+        self._pmain = [self.prev_btn, self.play_btn, self.stop_btn, self.next_btn]
+        self._pspeed = [self._pbutton(pbar, "-", lambda: self._speed(-0.1), width=2),
+                        tk.Label(pbar, textvariable=self.speed_var, bg="#262626", fg="#cccccc", width=5),
+                        self._pbutton(pbar, "+", lambda: self._speed(0.1), width=2),
+                        tk.Label(pbar, textvariable=self.progress_var, bg="#262626", fg="#cccccc", padx=8)]
+        for col in range(4):
+            pbar.grid_columnconfigure(col, weight=1)
 
         self.status_var = tk.StringVar(value="Scroll mode")
         tk.Label(root, textvariable=self.status_var, bg="#1e1e1e", fg="#a0d8ef", anchor="w",
@@ -155,14 +203,24 @@ class _Viewer:
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         root.update()                          # map the window so the canvas has its real size
+        self._layout_player()
         self._layout()
         if start_page and start_page > 1 and self.pages:
             p = self.pages[min(start_page, len(self.pages)) - 1]
             c.yview_moveto(max(0.0, (p.y0 - GAP) / self.total_h))
+        self._poll_job = root.after(100, self._poll)
+        if autoplay:
+            root.after(400, self.toggle_play)
 
     # ------------------------------------------------------------------ lifecycle
     def close(self):
-        for job in (self._upd_job, self._cfg_job, self._mag_job):
+        if self.reader is not None:
+            try:
+                self.reader.close()
+            except Exception:                  # noqa: BLE001
+                pass
+            self.reader = None
+        for job in (self._upd_job, self._cfg_job, self._mag_job, self._poll_job):
             if job:
                 try:
                     self.root.after_cancel(job)
@@ -176,10 +234,14 @@ class _Viewer:
         c = self.canvas
         keep = c.yview()[0] if self.pages else 0.0
         c.delete("all")
+        self._rd_drawn = None
         self._mag = None
         self.sel_page, self.anchor, self.focus, self.dragging, self.selected_text = None, None, None, None, ""
-        self.view_w = max(c.winfo_width(), 200)
-        self.layout_w = c.winfo_width()
+        cw = c.winfo_width()
+        if cw < 50:                                         # not mapped yet (Android): use the screen like the window will
+            cw = self.root.winfo_screenwidth()
+        self.view_w = max(cw, 200)
+        self.layout_w = cw
         pw = max(50, min(self.view_w - 2 * MARGIN, MAX_PAGE_W))
         x0 = (self.view_w - pw) // 2
         y = GAP
@@ -226,7 +288,9 @@ class _Viewer:
         if not self.pages:
             return
         c = self.canvas
-        h = max(c.winfo_height(), 1)
+        h = c.winfo_height()
+        if h < 50:
+            h = self.root.winfo_screenheight()
         top = c.canvasy(0)
         mid = top + h / 2
         self.page_var.set(f"Page {self._page_index_at(mid) + 1} / {len(self.pages)}")
@@ -271,10 +335,12 @@ class _Viewer:
     def _relayout_if_resized(self):
         self._cfg_job = None
         if abs(self.canvas.winfo_width() - self.layout_w) > 4:
+            self._layout_player()
             self._layout()
             self.status_var.set("Select Text" if self.select_mode else "Scroll mode")
 
     def _on_wheel(self, event):
+        self._follow = False
         if getattr(event, "num", None) == 4:
             step = -3
         elif getattr(event, "num", None) == 5:
@@ -415,7 +481,7 @@ class _Viewer:
 
         c = self.canvas
         left = c.canvasx(0)
-        mx = min(max(x - mw / 2, left + 4), left + c.winfo_width() - mw - 4)
+        mx = min(max(x - mw / 2, left + 4), left + self.view_w - mw - 4)
         my = yb - gh - mh - MAG_GAP
         if my < c.canvasy(0) + 4:                           # no room above: drop below the handle instead
             my = yb + HANDLE_DROP + HANDLE_R + 24
@@ -438,6 +504,8 @@ class _Viewer:
 
     # ------------------------------------------------------------------ touch / mouse
     def on_press(self, event):
+        self._pressed = True
+        self._tap = None if self.select_mode else (event.x, event.y)
         if not self.select_mode:
             self.canvas.scan_mark(event.x, event.y)
             return
@@ -472,6 +540,7 @@ class _Viewer:
 
     def on_drag(self, event):
         if not self.select_mode:
+            self._follow = False                            # the reader scrolled away on purpose: stop following the voice
             self.canvas.scan_dragto(event.x, event.y, gain=1)
             return
         if self.dragging is None or self.sel_page is None:
@@ -496,7 +565,13 @@ class _Viewer:
         self._update_magnifier()
 
     def on_release(self, event):
-        if not self.select_mode or self.dragging is None:
+        self._pressed = False
+        tap, self._tap = self._tap, None
+        if not self.select_mode:
+            if tap and abs(event.x - tap[0]) < 10 and abs(event.y - tap[1]) < 10:
+                self._tap_to_read(event)                    # a tap (not a drag) while reading: jump to that paragraph
+            return
+        if self.dragging is None:
             return
         self.dragging = None
         self._hide_magnifier()
@@ -506,6 +581,262 @@ class _Viewer:
         else:
             self.status_var.set("No selectable text found")
         self.redraw_selection()
+
+    # ------------------------------------------------------------------ read-aloud player
+    def _pbutton(self, parent, text, command, bg="#3a3a3a", width=None):
+        opts = {"width": width} if width else {}
+        return self.tk.Button(parent, text=text, command=command, bg=bg, fg="white", relief="flat", padx=8, pady=6,
+                              **opts)
+
+    def _layout_player(self, available=None):
+        """One row of player controls when it fits the window, otherwise two (big fonts / narrow phone screens)."""
+        self.root.update_idletasks()
+        if available is None:
+            w = self.root.winfo_width()
+            available = w if w > 50 else self.root.winfo_screenwidth()
+        widgets = self._pmain + self._pspeed
+        need = sum(wd.winfo_reqwidth() + 8 for wd in widgets)
+        one_row = need <= available - 4
+        for i, wd in enumerate(self._pmain):
+            wd.grid(row=0, column=i, padx=3, pady=3, sticky="ew")
+        for j, wd in enumerate(self._pspeed):
+            if one_row:
+                wd.grid(row=0, column=len(self._pmain) + j, padx=3, pady=3, sticky="e" if j == 3 else "")
+            else:
+                wd.grid(row=1, column=j, padx=3, pady=3, sticky="ew")
+
+    def _message(self, title, text):
+        tk = self.tk
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        tk.Label(win, text=text, wraplength=440, justify="left", padx=14, pady=12).pack()
+        tk.Button(win, text="OK", command=win.destroy, padx=20, pady=6).pack(pady=(0, 10))
+
+    def _ensure_reader(self):
+        if self.reader is None:
+            from .speech import ReadAloud, get_backend
+            backend = get_backend(self._backend_spec)       # NoSpeechEngine (with instructions) if none works here
+            self.reader = ReadAloud(self.doc, rate=self.rate, backend=backend, on_paragraph=self._on_paragraph,
+                                    on_word=self._on_word if backend.word_events else None)
+            by_page = {}
+            for para in self.reader.paragraphs:
+                by_page.setdefault(para.page, []).append((para.index, para.rects))
+            self._rd_by_page = by_page
+        return self.reader
+
+    # called from the speech thread: only store, the window thread draws
+    def _on_paragraph(self, p):
+        with self._rd_lock:
+            self._rd_cur = (p.index, p.page, p.rects)
+            self._rd_word = None
+
+    def _on_word(self, w):
+        if w.rect is not None:
+            with self._rd_lock:
+                self._rd_word = (w.page, w.rect)
+
+    def toggle_play(self):
+        if self.rd_state == "playing":
+            self.pause_reading()
+        elif self.rd_state == "paused":
+            self.resume_reading()
+        else:
+            self.start_reading()
+
+    def start_reading(self, from_paragraph=None):
+        """Play from the first paragraph on screen (or from ``from_paragraph``)."""
+        try:
+            r = self._ensure_reader()
+            if not r.paragraphs:
+                self.status_var.set("No text to read here (scanned pages? run ocr() first)")
+                return
+            idx = self._first_visible_paragraph(r) if from_paragraph is None else from_paragraph
+            self._set_current(idx)
+            r.play(from_paragraph=idx, wait=False)
+        except Exception as e:                              # noqa: BLE001
+            self._reading_failed(e)
+            return
+        self.rd_state, self._follow = "playing", True
+        self._refresh_player()
+
+    def pause_reading(self):
+        if self.reader is not None:
+            self.rd_state = "paused"
+            self.reader.pause()
+        self._refresh_player()
+
+    def resume_reading(self):
+        try:
+            self.reader.resume()                            # again from the start of the paragraph that was playing
+        except Exception as e:                              # noqa: BLE001
+            self._reading_failed(e)
+            return
+        self.rd_state, self._follow = "playing", True
+        self._refresh_player()
+
+    def stop_reading(self):
+        if self.reader is not None:
+            self.reader.stop()
+            self.reader.position = 0
+        self.rd_state = "idle"
+        self._clear_reading()
+        self._refresh_player()
+
+    def _goto(self, delta):
+        """Skip paragraphs (Prev / Next); keeps playing if it was playing."""
+        r = self.reader
+        if r is None or self.rd_state == "idle":
+            return
+        try:
+            r.forward(delta) if delta > 0 else r.back(-delta)
+        except Exception as e:                              # noqa: BLE001
+            self._reading_failed(e)
+            return
+        self._set_current(r.position)
+        self._follow = True
+        self._refresh_player()
+
+    def _speed(self, delta):
+        self.rate = max(0.5, min(2.5, round(self.rate + delta, 1)))
+        self.speed_var.set(f"{self.rate:.1f}x")
+        if self.reader is not None:
+            self.reader.rate = self.rate
+            if self.rd_state == "playing":
+                try:
+                    self.reader.forward(0)                  # restart this paragraph at the new speed
+                except Exception as e:                      # noqa: BLE001
+                    self._reading_failed(e)
+
+    def _reading_failed(self, err):
+        self.rd_state = "idle"
+        self._clear_reading()
+        self._refresh_player()
+        text = str(err) or type(err).__name__
+        self.status_var.set("Read aloud: " + text.splitlines()[0][:90])
+        self._message("Read aloud", text)
+
+    def _set_current(self, idx):
+        paras = self.reader.paragraphs
+        if not paras:
+            return
+        para = paras[max(0, min(idx, len(paras) - 1))]
+        with self._rd_lock:
+            self._rd_cur = (para.index, para.page, para.rects)
+            self._rd_word = None
+
+    def _clear_reading(self):
+        with self._rd_lock:
+            self._rd_cur = self._rd_word = None
+        self._rd_drawn = None
+        self.canvas.delete("rd")
+
+    def _first_visible_paragraph(self, r):
+        top = self.canvas.canvasy(0)
+        for para in r.paragraphs:
+            if not para.rects or para.page > len(self.pages):
+                continue
+            pv = self.pages[para.page - 1]
+            if pv.y0 + max(para.rects[3::4]) * pv.scale > top + 8:
+                return para.index
+        return 0
+
+    def _tap_to_read(self, event):
+        if self.reader is None or self.rd_state == "idle":
+            return
+        cx, cy = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
+        page = self._page_at(cy)
+        if page is None:
+            return
+        x, y = self._to_pt(page, cx, cy)
+        for idx, rects in self._rd_by_page.get(page.num, ()):
+            for i in range(0, len(rects) - 3, 4):
+                if rects[i] - 4 <= x <= rects[i + 2] + 4 and rects[i + 1] - 4 <= y <= rects[i + 3] + 4:
+                    self.start_reading(from_paragraph=idx)
+                    return
+
+    def _poll(self):
+        """Runs in the window thread every 100 ms: notices when the voice finished/failed, draws what is being read."""
+        self._poll_job = self.root.after(100, self._poll)
+        r = self.reader
+        if r is not None and self.rd_state == "playing" and not r.playing:
+            if r.error is not None:
+                err, r.error = r.error, None
+                self._reading_failed(err)
+            elif r.position >= len(r.paragraphs):
+                r.position = 0
+                self.rd_state = "idle"
+                self._clear_reading()
+                self.status_var.set("Finished reading")
+            else:
+                self.rd_state = "paused"
+        self._sync_reading()
+        self._refresh_player()
+
+    def _sync_reading(self):
+        with self._rd_lock:
+            cur, word = self._rd_cur, self._rd_word
+        key = (cur[0] if cur else None, word)
+        if key == self._rd_drawn:
+            return
+        new_paragraph = self._rd_drawn is None or self._rd_drawn[0] != key[0]
+        self._rd_drawn = key
+        self._draw_reading(cur, word)
+        if cur and self._follow and not self._pressed:
+            self._reveal(cur, word, new_paragraph)
+
+    def _draw_reading(self, cur, word):
+        c = self.canvas
+        c.delete("rd")
+        if cur is None:
+            return
+        _idx, page, rects = cur
+        if 0 < page <= len(self.pages):
+            pv = self.pages[page - 1]
+            s = pv.scale
+            for i in range(0, len(rects) - 3, 4):
+                c.create_rectangle(pv.x0 + rects[i] * s, pv.y0 + rects[i + 1] * s, pv.x0 + rects[i + 2] * s,
+                                   pv.y0 + rects[i + 3] * s, fill=READ_PARA, stipple="gray50", outline="", tags="rd")
+        if word and 0 < word[0] <= len(self.pages):
+            pv, r = self.pages[word[0] - 1], word[1]
+            s = pv.scale
+            c.create_rectangle(pv.x0 + r[0] * s, pv.y0 + r[1] * s, pv.x0 + r[2] * s, pv.y0 + r[3] * s,
+                               fill=READ_WORD, stipple="gray75", outline="", tags="rd")
+        try:
+            c.tag_raise("rd", "pageimg")                    # above the page, below the user's selection
+        except self.tk.TclError:
+            pass
+        c.tag_raise("sel")
+        c.tag_raise("magnifier")
+
+    def _reveal(self, cur, word, new_paragraph):
+        """Keep what is being read on screen: new paragraphs near the top third, long ones follow the word."""
+        _idx, page, rects = cur
+        if not rects or not 0 < page <= len(self.pages):
+            return
+        c = self.canvas
+        h = c.winfo_height() if c.winfo_height() > 50 else self.root.winfo_screenheight()
+        pv = self.pages[page - 1]
+        vt = c.canvasy(0)
+        if new_paragraph:
+            top = pv.y0 + min(rects[1::4]) * pv.scale
+            if top < vt + 0.08 * h or top > vt + 0.7 * h:
+                c.yview_moveto(max(0.0, top - 0.2 * h) / self.total_h)
+        elif word and 0 < word[0] <= len(self.pages):
+            wv = self.pages[word[0] - 1]
+            wt, wb = wv.y0 + word[1][1] * wv.scale, wv.y0 + word[1][3] * wv.scale
+            if wb > vt + 0.92 * h or wt < vt:
+                c.yview_moveto(max(0.0, wt - 0.3 * h) / self.total_h)
+
+    def _refresh_player(self):
+        text, color = {"idle": ("Play", "#2e7d32"), "playing": ("Pause", "#ef6c00"),
+                       "paused": ("Resume", "#2e7d32")}[self.rd_state]
+        if self.play_btn.cget("text") != text:
+            self.play_btn.config(text=text, bg=color)
+        r = self.reader
+        n = len(r.paragraphs) if r is not None else 0
+        label = f"{min(r.position, n - 1) + 1} / {n}" if r is not None and n and self.rd_state != "idle" else ""
+        if self.progress_var.get() != label:
+            self.progress_var.set(label)
 
     # ------------------------------------------------------------------ copy
     def _extract(self):
@@ -519,13 +850,7 @@ class _Viewer:
 
     def _to_clipboard(self, text):
         """Try every clipboard we know; return the name of the one that worked (or None)."""
-        try:                                                # Android (Pydroid / Chaquopy ...) through plyer
-            from plyer import clipboard
-            clipboard.copy(text)
-            return "plyer"
-        except Exception:                                   # noqa: BLE001
-            pass
-        try:                                                # Tk's own clipboard (desktop; some Android builds)
+        try:                                                # Tk's own clipboard (desktop and Pydroid)
             r = self.root
             r.clipboard_clear()
             r.clipboard_append(text)
